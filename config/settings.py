@@ -133,3 +133,6 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+# Identificador de rastreabilidade do trabalho (não altera a lógica do sistema)
+CHECKPOINT_MENSAGERIA = "fila_orbita_7294"
