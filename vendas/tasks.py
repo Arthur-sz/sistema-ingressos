@@ -61,8 +61,15 @@ def processar_pagamento(compra_id):
             compra.status = Compra.Status.PAGAMENTO_APROVADO
             compra.save(update_fields=["status", "atualizada_em"])
         else:
-            # Parte 3: devolução do estoque (ainda não implementada)
-            raise NotImplementedError("Recusa será implementada na parte 3.")
+            if not compra.reserva_devolvida:
+                evento = Evento.objects.select_for_update().get(pk=compra.evento_id)
+                evento.quantidade_disponivel += compra.quantidade
+                evento.save(update_fields=["quantidade_disponivel"])
+                compra.reserva_devolvida = True
+            compra.status = Compra.Status.PAGAMENTO_RECUSADO
+            compra.save(
+                update_fields=["status", "reserva_devolvida", "atualizada_em"]
+            )
 
     logger.info("[pagamentos] compra %s -> %s", compra_id, resultado.name)
 
