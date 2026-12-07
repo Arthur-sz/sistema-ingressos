@@ -60,6 +60,7 @@ def processar_pagamento(compra_id):
         if resultado == Pagamento.Status.APROVADO:
             compra.status = Compra.Status.PAGAMENTO_APROVADO
             compra.save(update_fields=["status", "atualizada_em"])
+            transaction.on_commit(lambda: emitir_ingressos.delay(str(compra.pk)))
         else:
             if not compra.reserva_devolvida:
                 evento = Evento.objects.select_for_update().get(pk=compra.evento_id)
@@ -70,7 +71,7 @@ def processar_pagamento(compra_id):
             compra.save(
                 update_fields=["status", "reserva_devolvida", "atualizada_em"]
             )
-
+        
     logger.info("[pagamentos] compra %s -> %s", compra_id, resultado.name)
 
 
