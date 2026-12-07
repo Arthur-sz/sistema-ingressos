@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <title>{% block titulo %}Venda de Ingressos{% endblock %}</title>
+  <style>
+    body { font-family: sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #ccc; padding: .5rem; text-align: left; }
+    nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+    .erro { color: #b00020; }
+  </style>
+</head>
+<body>
+  <nav>
+    <strong>Venda de Ingressos</strong>
+    {% if user.is_authenticated %}
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <span>{{ user.username }}</span>
+        <button type="submit">Sair</button>
+      </form>
+    {% endif %}
+  </nav>
+    {% if messages %}
+    {% for mensagem in messages %}
+      <p>{{ mensagem }}</p>
+    {% endfor %}
+  {% endif %}
+  {% block conteudo %}{% endblock %}
+</body>
+</html>

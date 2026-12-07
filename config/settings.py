@@ -111,9 +111,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'pt-br'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'America/Sao_Paulo'
 
 USE_I18N = True
 
@@ -137,3 +137,7 @@ MAILERS = {
 
 # Identificador de rastreabilidade do trabalho (não altera a lógica do sistema)
 CHECKPOINT_MENSAGERIA = "fila_orbita_7294"
+
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "evento_lista"
+LOGOUT_REDIRECT_URL = "login"
