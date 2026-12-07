@@ -162,3 +162,9 @@ CELERY_TASK_ROUTES = {
     "vendas.tasks.enviar_notificacao": {"queue": "notificacoes"},
 }
 
+# Simulação do pagamento
+PAGAMENTO_TAXA_APROVACAO = float(os.getenv("PAGAMENTO_TAXA_APROVACAO", "0.8"))
+PAGAMENTO_ATRASO_MIN = float(os.getenv("PAGAMENTO_ATRASO_MIN", "5"))
+PAGAMENTO_ATRASO_MAX = float(os.getenv("PAGAMENTO_ATRASO_MAX", "10"))
+# None = aleatório; "APROVADO" ou "RECUSADO" força o resultado (para testes)
+PAGAMENTO_RESULTADO_FORCADO = os.getenv("PAGAMENTO_RESULTADO_FORCADO") or None
