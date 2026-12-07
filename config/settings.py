@@ -147,3 +147,18 @@ CELERY_BROKER_URL = (
     f"amqp://{os.environ['RABBITMQ_DEFAULT_USER']}:{os.environ['RABBITMQ_DEFAULT_PASS']}"
     f"@{os.environ.get('RABBITMQ_HOST', 'localhost')}:5672//"
 )
+
+from kombu import Queue
+
+CELERY_TASK_QUEUES = (
+    Queue("pagamentos", routing_key="pagamentos"),
+    Queue("ingressos", routing_key="ingressos"),
+    Queue("notificacoes", routing_key="notificacoes"),
+)
+
+CELERY_TASK_ROUTES = {
+    "vendas.tasks.processar_pagamento": {"queue": "pagamentos"},
+    "vendas.tasks.emitir_ingressos": {"queue": "ingressos"},
+    "vendas.tasks.enviar_notificacao": {"queue": "notificacoes"},
+}
+
