@@ -141,3 +141,9 @@ CHECKPOINT_MENSAGERIA = "fila_orbita_7294"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "evento_lista"
 LOGOUT_REDIRECT_URL = "login"
+
+
+CELERY_BROKER_URL = (
+    f"amqp://{os.environ['RABBITMQ_DEFAULT_USER']}:{os.environ['RABBITMQ_DEFAULT_PASS']}"
+    f"@{os.environ.get('RABBITMQ_HOST', 'localhost')}:5672//"
+)
