@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block titulo %}Comprar ingressos{% endblock %}
+{% block conteudo %}
+  <h1>Comprar ingressos</h1>
+  <p>
+    <strong>{{ evento.nome }}</strong><br>
+    {{ evento.local }} — {{ evento.data_hora|date:"d/m/Y H:i" }}<br>
+    R$ {{ evento.valor_unitario }} por ingresso
+    ({{ evento.quantidade_disponivel }} disponível(is))
+  </p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Comprar</button>
+    <a href="{% url 'eventos_disponiveis' %}">Voltar</a>
+  </form>
+{% endblock %}

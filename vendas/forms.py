@@ -32,3 +32,8 @@ class EventoForm(forms.ModelForm):
         if quantidade < 1:
             raise forms.ValidationError("A quantidade deve ser de pelo menos 1.")
         return quantidade
+
+class CompraForm(forms.Form):
+    nome_cliente = forms.CharField(label="Nome completo", max_length=200)
+    email_cliente = forms.EmailField(label="E-mail")
+    quantidade = forms.IntegerField(label="Quantidade de ingressos", min_value=1)

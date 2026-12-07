@@ -3,8 +3,10 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
-from .forms import EventoForm
-from .models import Evento
+
+from .forms import CompraForm, EventoForm
+from .models import Compra, Evento
+from .services import CompraInvalida, registrar_compra
 
 
 @login_required
@@ -91,3 +93,30 @@ def evento_inativar(request, pk):
     evento.save(update_fields=["status"])
     messages.success(request, "Evento inativado com sucesso.")
     return redirect("evento_lista")
+
+def eventos_disponiveis(request):
+    eventos = Evento.objects.filter(
+        status=Evento.Status.ATIVO, quantidade_disponivel__gt=0
+    ).order_by("data_hora")
+    return render(request, "vendas/eventos_disponiveis.html", {"eventos": eventos})
+
+
+def comprar(request, evento_pk):
+    evento = get_object_or_404(Evento, pk=evento_pk)
+    if request.method == "POST":
+        form = CompraForm(request.POST)
+        if form.is_valid():
+            try:
+                compra = registrar_compra(evento.pk, **form.cleaned_data)
+            except CompraInvalida as erro:
+                form.add_error(None, str(erro))
+            else:
+                return redirect("compra_detalhe", pk=compra.pk)
+    else:
+        form = CompraForm()
+    return render(request, "vendas/comprar.html", {"form": form, "evento": evento})
+
+
+def compra_detalhe(request, pk):
+    compra = get_object_or_404(Compra.objects.select_related("evento"), pk=pk)
+    return render(request, "vendas/compra_detalhe.html", {"compra": compra})
