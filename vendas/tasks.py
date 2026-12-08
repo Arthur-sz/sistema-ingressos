@@ -7,6 +7,7 @@ from celery.utils.log import get_task_logger
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+from .models import Compra, Evento, Ingresso, Pagamento
 
 from .models import Compra, Evento, Pagamento
 
@@ -77,7 +78,50 @@ def processar_pagamento(compra_id):
 
 @shared_task
 def emitir_ingressos(compra_id):
-    logger.info("[ingressos] compra %s", compra_id)
+    # 1) Marca a compra como em emissão (transação curta)
+    with transaction.atomic():
+        compra = Compra.objects.select_for_update().get(pk=compra_id)
+        if compra.status != Compra.Status.PAGAMENTO_APROVADO:
+            logger.warning(
+                "[ingressos] compra %s ignorada: status %s",
+                compra_id,
+                compra.status,
+            )
+            return
+        compra.status = Compra.Status.EMITINDO_INGRESSOS
+        compra.save(update_fields=["status", "atualizada_em"])
+
+    # 2) Simula o tempo de emissão, fora de qualquer transação
+    time.sleep(
+        random.uniform(settings.EMISSAO_ATRASO_MIN, settings.EMISSAO_ATRASO_MAX)
+    )
+
+    # 3) Emite um ingresso por unidade comprada
+    with transaction.atomic():
+        compra = Compra.objects.select_for_update().get(pk=compra_id)
+        for numero in range(1, compra.quantidade + 1):
+            Ingresso.objects.get_or_create(
+                compra=compra,
+                numero=numero,
+                defaults={
+                    "evento": compra.evento,
+                    "nome_cliente": compra.nome_cliente,
+                    "emitido_em": timezone.now(),
+                },
+            )
+        total = Ingresso.objects.filter(compra=compra).count()
+        if total != compra.quantidade:
+            raise RuntimeError(
+                f"Compra {compra_id}: {total} ingresso(s) para {compra.quantidade} comprado(s)."
+            )
+        compra.status = Compra.Status.AGUARDANDO_NOTIFICACAO
+        compra.save(update_fields=["status", "atualizada_em"])
+
+    logger.info(
+        "[ingressos] compra %s -> %s ingresso(s) emitido(s)",
+        compra_id,
+        compra.quantidade,
+    )
 
 
 @shared_task
