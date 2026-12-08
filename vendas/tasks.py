@@ -7,9 +7,7 @@ from celery.utils.log import get_task_logger
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from .models import Compra, Evento, Ingresso, Pagamento
-
-from .models import Compra, Evento, Pagamento
+from .models import Compra, Evento, Ingresso, Notificacao, Pagamento
 
 logger = get_task_logger(__name__)
 
@@ -116,6 +114,7 @@ def emitir_ingressos(compra_id):
             )
         compra.status = Compra.Status.AGUARDANDO_NOTIFICACAO
         compra.save(update_fields=["status", "atualizada_em"])
+        transaction.on_commit(lambda: enviar_notificacao.delay(str(compra.pk)))
 
     logger.info(
         "[ingressos] compra %s -> %s ingresso(s) emitido(s)",
@@ -126,4 +125,41 @@ def emitir_ingressos(compra_id):
 
 @shared_task
 def enviar_notificacao(compra_id):
-    logger.info("[notificacoes] compra %s", compra_id)
+    with transaction.atomic():
+        compra = Compra.objects.select_for_update().select_related("evento").get(
+            pk=compra_id
+        )
+        if compra.status != Compra.Status.AGUARDANDO_NOTIFICACAO:
+            logger.warning(
+                "[notificacoes] compra %s ignorada: status %s",
+                compra_id,
+                compra.status,
+            )
+            return
+
+        # OneToOne: uma reentrega da mensagem reaproveita o mesmo registro
+        notificacao, _ = Notificacao.objects.get_or_create(
+            compra=compra,
+            defaults={
+                "destinatario": compra.email_cliente,
+                "mensagem": (
+                    f"Olá, {compra.nome_cliente}! Sua compra de {compra.quantidade} "
+                    f"ingresso(s) para {compra.evento.nome} foi confirmada. "
+                    f"Código da compra: {compra.pk}."
+                ),
+            },
+        )
+        # Envio simulado: o "e-mail" vai para o log do worker
+        logger.info(
+            "[notificacoes] enviando para %s: %s",
+            notificacao.destinatario,
+            notificacao.mensagem,
+        )
+        notificacao.status = Notificacao.Status.ENVIADA
+        notificacao.enviada_em = timezone.now()
+        notificacao.save(update_fields=["status", "enviada_em"])
+
+        compra.status = Compra.Status.CONCLUIDO
+        compra.save(update_fields=["status", "atualizada_em"])
+
+    logger.info("[notificacoes] compra %s -> CONCLUIDO", compra_id)

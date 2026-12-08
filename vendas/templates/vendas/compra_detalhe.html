@@ -2,7 +2,7 @@
 {% block titulo %}Acompanhar compra{% endblock %}
 {% block conteudo %}
   <h1>Sua compra</h1>
-  <p><strong>Status:</strong> {{ compra.get_status_display }}</p>
+  <p aria-live="polite"><strong>Status:</strong> <span id="status">{{ compra.get_status_display }}</span></p>
   <p>
     <strong>Evento:</strong> {{ compra.evento.nome }}<br>
     <strong>Cliente:</strong> {{ compra.nome_cliente }} ({{ compra.email_cliente }})<br>
@@ -10,4 +10,51 @@
     <strong>Valor total:</strong> R$ {{ compra.valor_total }}
   </p>
   <p><small>Código da compra: {{ compra.id }}</small></p>
+
+  <h2>Ingressos</h2>
+  <p id="sem-ingressos" {% if compra.ingressos.exists %}hidden{% endif %}>Os ingressos aparecerão aqui após a emissão.</p>
+  <table id="ingressos" {% if not compra.ingressos.exists %}hidden{% endif %}>
+    <thead><tr><th>Nº</th><th>Código</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for ingresso in compra.ingressos.all|dictsort:"numero" %}
+        <tr><td>{{ ingresso.numero }}</td><td>{{ ingresso.codigo }}</td><td>{{ ingresso.get_status_display }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if not finalizada %}
+  <script>
+    (function () {
+      const url = "{% url 'compra_status' compra.pk %}";
+      const corpo = document.querySelector("#ingressos tbody");
+
+      async function atualizar() {
+        try {
+          const resp = await fetch(url, { cache: "no-store" });
+          if (!resp.ok) return;
+          const dados = await resp.json();
+          document.getElementById("status").textContent = dados.status_display;
+          if (dados.ingressos.length) {
+            corpo.replaceChildren(...dados.ingressos.map((i) => {
+              const tr = document.createElement("tr");
+              for (const valor of [i.numero, i.codigo, i.status]) {
+                const td = document.createElement("td");
+                td.textContent = valor;
+                tr.appendChild(td);
+              }
+              return tr;
+            }));
+            document.getElementById("ingressos").hidden = false;
+            document.getElementById("sem-ingressos").hidden = true;
+          }
+          if (dados.finalizada) clearInterval(timer);
+        } catch (e) {
+          // falha de rede passageira: tenta de novo no próximo ciclo
+        }
+      }
+
+      const timer = setInterval(atualizar, 2000);
+    })();
+  </script>
+  {% endif %}
 {% endblock %}

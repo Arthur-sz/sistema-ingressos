@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
@@ -117,6 +118,37 @@ def comprar(request, evento_pk):
     return render(request, "vendas/comprar.html", {"form": form, "evento": evento})
 
 
+STATUS_FINAIS = {
+    Compra.Status.CONCLUIDO,
+    Compra.Status.PAGAMENTO_RECUSADO,
+    Compra.Status.ERRO,
+}
+
+
 def compra_detalhe(request, pk):
     compra = get_object_or_404(Compra.objects.select_related("evento"), pk=pk)
-    return render(request, "vendas/compra_detalhe.html", {"compra": compra})
+    return render(
+        request,
+        "vendas/compra_detalhe.html",
+        {"compra": compra, "finalizada": compra.status in STATUS_FINAIS},
+    )
+
+
+def compra_status(request, pk):
+    compra = get_object_or_404(Compra, pk=pk)
+    return JsonResponse(
+        {
+            "status": compra.status,
+            "status_display": compra.get_status_display(),
+            "finalizada": compra.status in STATUS_FINAIS,
+            "ingressos": [
+                {
+                    "codigo": str(i.codigo),
+                    "numero": i.numero,
+                    "status": i.get_status_display(),
+                    "emitido_em": i.emitido_em.isoformat(),
+                }
+                for i in compra.ingressos.order_by("numero")
+            ],
+        }
+    )
