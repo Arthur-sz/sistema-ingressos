@@ -1,3 +1,16 @@
+# Configuração comum à aplicação Django e aos workers Celery
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    POSTGRES_HOST: postgres
+    RABBITMQ_HOST: rabbitmq
+  depends_on:
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+
 services:
   postgres:
     image: postgres:18
@@ -10,6 +23,10 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
 
   rabbitmq:
     image: rabbitmq:management
@@ -23,6 +40,29 @@ services:
       - "15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 10
+
+  web:
+    <<: *app
+    ports:
+      - "8000:8000"
+
+  # Workers sem container_name nem ports, para permitir réplicas:
+  # docker compose up -d --scale worker_pagamentos=3
+  worker_pagamentos:
+    <<: *app
+    command: celery -A config worker -Q pagamentos -c ${WORKER_CONCORRENCIA:-1} -n pagamentos@%h -l info
+
+  worker_ingressos:
+    <<: *app
+    command: celery -A config worker -Q ingressos -c ${WORKER_CONCORRENCIA:-1} -n ingressos@%h -l info
+
+  worker_notificacoes:
+    <<: *app
+    command: celery -A config worker -Q notificacoes -c ${WORKER_CONCORRENCIA:-1} -n notificacoes@%h -l info
 
 volumes:
   postgres_data:
