@@ -15,6 +15,11 @@
   <nav>
     <strong>Venda de Ingressos</strong>
     {% if user.is_authenticated %}
+      <span>
+        <a href="{% url 'dashboard' %}">Dashboard</a> ·
+        <a href="{% url 'evento_lista' %}">Eventos</a> ·
+        <a href="{% url 'eventos_disponiveis' %}">Loja</a>
+      </span>
       <form method="post" action="{% url 'logout' %}">
         {% csrf_token %}
         <span>{{ user.username }}</span>

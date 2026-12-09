@@ -1,12 +1,15 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .forms import CompraForm, EventoForm
-from .models import Compra, Evento
+from .models import Compra, Evento, Ingresso, Pagamento
 from .services import CompraInvalida, registrar_compra
 
 
@@ -131,6 +134,52 @@ def compra_detalhe(request, pk):
         request,
         "vendas/compra_detalhe.html",
         {"compra": compra, "finalizada": compra.status in STATUS_FINAIS},
+    )
+
+
+@login_required
+def dashboard(request):
+    return render(request, "vendas/dashboard.html")
+
+
+@login_required
+def dashboard_dados(request):
+    S = Compra.Status
+    totais = Compra.objects.aggregate(
+        compras=Count("pk"),
+        pendentes=Count("pk", filter=~Q(status__in=STATUS_FINAIS)),
+        concluidas=Count("pk", filter=Q(status=S.CONCLUIDO)),
+        falhas=Count("pk", filter=Q(status=S.ERRO)),
+    )
+    totais.update(
+        Pagamento.objects.aggregate(
+            pagamentos_aprovados=Count("pk", filter=Q(status=Pagamento.Status.APROVADO)),
+            pagamentos_recusados=Count("pk", filter=Q(status=Pagamento.Status.RECUSADO)),
+        )
+    )
+    totais["eventos"] = Evento.objects.count()
+    totais["ingressos"] = Ingresso.objects.filter(status=Ingresso.Status.EMITIDO).count()
+
+    compras = Compra.objects.select_related("evento").order_by("-criada_em")[:100]
+    return JsonResponse(
+        {
+            "totais": totais,
+            "compras": [
+                {
+                    "id": str(c.pk),
+                    "url": reverse("compra_detalhe", args=[c.pk]),
+                    "evento": c.evento.nome,
+                    "cliente": c.nome_cliente,
+                    "quantidade": c.quantidade,
+                    "status": c.status,
+                    "status_display": c.get_status_display(),
+                    "atualizada_em": timezone.localtime(c.atualizada_em).strftime(
+                        "%d/%m %H:%M:%S"
+                    ),
+                }
+                for c in compras
+            ],
+        }
     )
 
 

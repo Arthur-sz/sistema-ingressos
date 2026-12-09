@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block titulo %}Dashboard{% endblock %}
+{% block conteudo %}
+  <style>
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .75rem; margin-bottom: 1.5rem; }
+    .card { border: 1px solid #ccc; border-radius: 6px; padding: .75rem; }
+    .card dd { font-size: 1.75rem; font-weight: bold; margin: .25rem 0 0; }
+    .card dt { color: #444; }
+  </style>
+
+  <h1>Dashboard</h1>
+  <p><small>Atualizado automaticamente a cada 2 segundos. Filas, mensagens e consumidores: RabbitMQ Management em <a href="http://localhost:15672">localhost:15672</a>.</small></p>
+
+  <dl class="cards">
+    <div class="card"><dt>Eventos cadastrados</dt><dd data-total="eventos">–</dd></div>
+    <div class="card"><dt>Compras realizadas</dt><dd data-total="compras">–</dd></div>
+    <div class="card"><dt>Compras pendentes</dt><dd data-total="pendentes">–</dd></div>
+    <div class="card"><dt>Compras concluídas</dt><dd data-total="concluidas">–</dd></div>
+    <div class="card"><dt>Pagamentos aprovados</dt><dd data-total="pagamentos_aprovados">–</dd></div>
+    <div class="card"><dt>Pagamentos recusados</dt><dd data-total="pagamentos_recusados">–</dd></div>
+    <div class="card"><dt>Ingressos emitidos</dt><dd data-total="ingressos">–</dd></div>
+    <div class="card"><dt>Compras com falhas</dt><dd data-total="falhas">–</dd></div>
+  </dl>
+
+  <h2>Compras (últimas 100)</h2>
+  <table>
+    <thead>
+      <tr><th>Compra</th><th>Evento</th><th>Cliente</th><th>Qtd.</th><th>Status</th><th>Atualizada</th></tr>
+    </thead>
+    <tbody id="compras"><tr><td colspan="6">Carregando…</td></tr></tbody>
+  </table>
+
+  <script>
+    (function () {
+      const url = "{% url 'dashboard_dados' %}";
+      const corpo = document.getElementById("compras");
+
+      function celula(texto) {
+        const td = document.createElement("td");
+        td.textContent = texto;
+        return td;
+      }
+
+      async function atualizar() {
+        try {
+          const resp = await fetch(url, { cache: "no-store" });
+          if (!resp.ok) return;
+          const dados = await resp.json();
+          for (const el of document.querySelectorAll("[data-total]")) {
+            el.textContent = dados.totais[el.dataset.total];
+          }
+          if (!dados.compras.length) {
+            corpo.replaceChildren();
+            const tr = document.createElement("tr");
+            const td = celula("Nenhuma compra registrada.");
+            td.colSpan = 6;
+            tr.appendChild(td);
+            corpo.appendChild(tr);
+            return;
+          }
+          corpo.replaceChildren(...dados.compras.map((c) => {
+            const tr = document.createElement("tr");
+            const link = document.createElement("a");
+            link.href = c.url;
+            link.textContent = c.id.slice(0, 8);
+            const tdLink = document.createElement("td");
+            tdLink.appendChild(link);
+            tr.append(tdLink, celula(c.evento), celula(c.cliente), celula(c.quantidade),
+                      celula(c.status_display), celula(c.atualizada_em));
+            return tr;
+          }));
+        } catch (e) {
+          // falha de rede passageira: tenta de novo no próximo ciclo
+        }
+      }
+
+      atualizar();
+      setInterval(atualizar, 2000);
+    })();
+  </script>
+{% endblock %}
