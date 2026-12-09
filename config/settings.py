@@ -9,14 +9,26 @@ https://docs.djangoproject.com/en/6.1/topics/settings/
 For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
+# Esse é o arquivo central de configuração do projeto. O Django lê ele quando
+# sobe (por causa do DJANGO_SETTINGS_MODULE = "config.settings") e o Celery
+# também lê, porque no celery.py eu mando ele pegar as configs daqui.
+
+# os: uso pra ler as variáveis de ambiente (os.environ / os.getenv)
 import os
+# load_dotenv: lê o arquivo .env e joga as variáveis dele dentro do os.environ.
+# Assim eu não deixo senha do banco/RabbitMQ escrita no código.
 from dotenv import load_dotenv
 
+# Path: jeito moderno do Python de trabalhar com caminhos de arquivo
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
+# __file__ é este settings.py -> .resolve() pega o caminho absoluto ->
+# .parent é a pasta config/ -> .parent de novo é a raiz do projeto.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Carrega o .env que fica na raiz do projeto. No Docker as variáveis já vêm
+# pelo env_file do docker-compose, então isso aqui serve mais pra rodar local.
 load_dotenv(BASE_DIR / ".env")
 
 
@@ -24,16 +36,24 @@ load_dotenv(BASE_DIR / ".env")
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
+# SECRET_KEY: o Django usa pra assinar sessão, cookie e token CSRF.
+# Deixei a que o startproject gerou porque é trabalho acadêmico; em produção
+# eu leria isso do .env também.
 SECRET_KEY = 'django-insecure-7=#ir$9ln@y7%7$u1xs&lk1+dv2d)-%rzy53-36yj95d2!snvc'
 
 # SECURITY WARNING: don't run with debug turned on in production!
+# DEBUG = True mostra a página amarela de erro com detalhes. Só pra desenvolvimento.
 DEBUG = True
 
+# Lista de domínios que podem acessar o site. Vazia + DEBUG=True o Django
+# libera localhost/127.0.0.1 automaticamente.
 ALLOWED_HOSTS = []
 
 
 # Application definition
 
+# Apps instalados: os do próprio Django (admin, login, sessão, mensagens,
+# arquivos estáticos) e o meu app "vendas", onde está toda a lógica.
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -44,6 +64,12 @@ INSTALLED_APPS = [
     'vendas',
 ]
 
+# Middlewares: camadas que toda requisição atravessa antes de chegar na view
+# (e a resposta atravessa na volta). A ordem importa. Destaques:
+# - SessionMiddleware: guarda a sessão do usuário (precisa vir antes do Auth)
+# - CsrfViewMiddleware: bloqueia POST sem o {% csrf_token %}
+# - AuthenticationMiddleware: coloca o request.user
+# - MessageMiddleware: permite o messages.success/error das views
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -54,8 +80,14 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+# Arquivo onde começam as rotas (config/urls.py)
 ROOT_URLCONF = 'config.urls'
 
+# Configuração dos templates HTML.
+# APP_DIRS = True faz o Django procurar templates na pasta templates/ de cada
+# app, por isso os meus ficam em vendas/templates/.
+# Os context_processors colocam variáveis em todo template automaticamente:
+# "request", "user" (usado no base.html) e "messages".
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
@@ -71,12 +103,18 @@ TEMPLATES = [
     },
 ]
 
+# Ponto de entrada WSGI (servidor síncrono). Ver config/wsgi.py
 WSGI_APPLICATION = 'config.wsgi.application'
 
 
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+# Uso PostgreSQL e não SQLite porque eu preciso do select_for_update
+# (trava de linha) pra controlar compras simultâneas. O SQLite não trava linha.
+# os.environ["X"] -> obrigatório, se não existir dá erro na hora de subir.
+# os.environ.get("X", padrão) -> opcional, usa o padrão se não existir.
+# No Docker o POSTGRES_HOST vira "postgres" (nome do serviço no compose).
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -92,6 +130,9 @@ DATABASES = {
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
+# Regras de senha que o Django aplica ao criar usuário (ex.: no createsuperuser):
+# não pode parecer com o username, tamanho mínimo, não pode ser senha comum,
+# e não pode ser só número.
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
@@ -111,24 +152,31 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
+# Idioma português (mensagens de erro de formulário em pt-br, por exemplo)
 LANGUAGE_CODE = 'pt-br'
 
+# Fuso de Brasília pra exibir as datas
 TIME_ZONE = 'America/Sao_Paulo'
 
 USE_I18N = True
 
+# USE_TZ = True: no banco tudo é salvo em UTC, e na hora de mostrar o Django
+# converte pro TIME_ZONE. Por isso no dashboard eu uso timezone.localtime().
 USE_TZ = True
 
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
+# Prefixo da URL dos arquivos estáticos (eu quase não uso, o CSS está inline)
 STATIC_URL = 'static/'
 
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
+# Backend de e-mail "console": não manda e-mail de verdade, só imprime.
+# A notificação do meu sistema é simulada (vai pro log do worker).
 MAILERS = {
     'default': {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
@@ -138,18 +186,37 @@ MAILERS = {
 # Identificador de rastreabilidade do trabalho (não altera a lógica do sistema)
 CHECKPOINT_MENSAGERIA = "fila_orbita_7294"
 
+# Configs de login (uso as views prontas do django.contrib.auth):
+# - LOGIN_URL: pra onde o @login_required manda quem não está logado
+# - LOGIN_REDIRECT_URL: pra onde vai depois de logar
+# - LOGOUT_REDIRECT_URL: pra onde vai depois de sair
+# Os valores são nomes de rota (name=...) e não caminhos.
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "evento_lista"
 LOGOUT_REDIRECT_URL = "login"
 
 
+# ---------------------------------------------------------------------------
+# CELERY + RABBITMQ
+# Tudo que começa com CELERY_ é lido pelo Celery por causa do
+# namespace="CELERY" que eu passei no config/celery.py.
+# ---------------------------------------------------------------------------
+
+# Endereço do broker (RabbitMQ). Formato:
+# amqp://usuario:senha@host:porta/vhost  -> o "//" no final é o vhost padrão "/".
+# AMQP é o protocolo que o RabbitMQ fala. 5672 é a porta padrão do AMQP.
+# Montei com f-string pra pegar usuário e senha do .env.
 CELERY_BROKER_URL = (
     f"amqp://{os.environ['RABBITMQ_DEFAULT_USER']}:{os.environ['RABBITMQ_DEFAULT_PASS']}"
     f"@{os.environ.get('RABBITMQ_HOST', 'localhost')}:5672//"
 )
 
+# Queue vem do kombu, que é a biblioteca de mensageria que o Celery usa por baixo.
 from kombu import Queue
 
+# Declaro as 3 filas do sistema, uma por etapa do fluxo da compra.
+# Cada fila tem seu próprio worker no docker-compose, então eu consigo
+# parar, reiniciar ou escalar cada etapa separadamente.
 CELERY_TASK_QUEUES = (
     Queue("pagamentos", routing_key="pagamentos"),
     Queue("ingressos", routing_key="ingressos"),
@@ -158,17 +225,28 @@ CELERY_TASK_QUEUES = (
 
 # Confirma (ACK) a mensagem só depois que a tarefa termina: se o worker cair
 # no meio, o RabbitMQ devolve a mensagem para a fila e outro worker a processa.
+# (O padrão do Celery é dar ACK assim que RECEBE a mensagem, aí se o worker
+# morresse no meio eu perderia a compra. Por isso o ACK tardio.)
 CELERY_TASK_ACKS_LATE = True
+# Se o processo do worker morrer (kill), a mensagem é rejeitada e volta pra fila
+# em vez de ser considerada concluída. É o que eu mostro no teste de interrupção.
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
 # Cada worker reserva só uma mensagem por vez, o que distribui melhor a carga
+# (sem isso, um worker pegava várias mensagens adiantado e os outros ficavam
+# parados quando eu escalo pra 3 workers.)
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 
 # Falhas temporárias: até 3 novas tentativas, com intervalo entre elas
+# (essas duas não começam com CELERY_, são minhas; uso elas na TarefaCompra
+# lá no tasks.py). int()/float() porque variável de ambiente sempre vem como texto.
 TAREFA_MAX_TENTATIVAS = 3
 TAREFA_INTERVALO_TENTATIVA = int(os.getenv("TAREFA_INTERVALO_TENTATIVA", "5"))
 # Probabilidade (0 a 1) de cada tarefa falhar de propósito, para demonstração
 SIMULAR_FALHA_TAXA = float(os.getenv("SIMULAR_FALHA_TAXA", "0"))
 
+# Roteamento: diz pra qual fila vai cada tarefa. Quando eu chamo
+# processar_pagamento.delay(...), a mensagem cai na fila "pagamentos", etc.
+# A chave é o nome completo da tarefa: módulo + nome da função.
 CELERY_TASK_ROUTES = {
     "vendas.tasks.processar_pagamento": {"queue": "pagamentos"},
     "vendas.tasks.emitir_ingressos": {"queue": "ingressos"},
@@ -176,13 +254,17 @@ CELERY_TASK_ROUTES = {
 }
 
 # Simulação do pagamento
+# 0.8 = 80% de chance de aprovar. O atraso (5 a 10 s) simula o tempo de uma
+# operadora de cartão, pra dar tempo de ver a fila enchendo no RabbitMQ.
 PAGAMENTO_TAXA_APROVACAO = float(os.getenv("PAGAMENTO_TAXA_APROVACAO", "0.8"))
 PAGAMENTO_ATRASO_MIN = float(os.getenv("PAGAMENTO_ATRASO_MIN", "5"))
 PAGAMENTO_ATRASO_MAX = float(os.getenv("PAGAMENTO_ATRASO_MAX", "10"))
 
 # None = aleatório; "APROVADO" ou "RECUSADO" força o resultado (para testes)
+# O "or None" transforma string vazia ("") em None.
 PAGAMENTO_RESULTADO_FORCADO = os.getenv("PAGAMENTO_RESULTADO_FORCADO") or None
 
 # Simulação da emissão de ingressos
+# Atraso de 3 a 5 s pra emitir os ingressos.
 EMISSAO_ATRASO_MIN = float(os.getenv("EMISSAO_ATRASO_MIN", "3"))
 EMISSAO_ATRASO_MAX = float(os.getenv("EMISSAO_ATRASO_MAX", "5"))

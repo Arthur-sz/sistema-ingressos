@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{# Loja: página inicial pública. A view só manda eventos ativos e com ingresso disponível. #}
 {% block titulo %}Eventos disponíveis{% endblock %}
 {% block conteudo %}
   <h1>Eventos disponíveis</h1>
@@ -12,13 +13,17 @@
     <tbody>
       {% for evento in eventos %}
         <tr>
+          {# {{ }} imprime a variável. O Django escapa o HTML automaticamente (proteção contra XSS). #}
           <td>{{ evento.nome }}<br><small>{{ evento.descricao }}</small></td>
           <td>{{ evento.local }}</td>
+          {# filtro date: formata a data no padrão brasileiro dia/mês/ano hora:minuto #}
           <td>{{ evento.data_hora|date:"d/m/Y H:i" }}</td>
           <td>R$ {{ evento.valor_unitario }}</td>
           <td>{{ evento.quantidade_disponivel }}</td>
+          {# Link pra comprar, passando o id do evento na URL #}
           <td><a href="{% url 'comprar' evento.pk %}">Comprar</a></td>
         </tr>
+      {# empty: o que mostrar se a lista vier vazia #}
       {% empty %}
         <tr><td colspan="6">Nenhum evento disponível no momento.</td></tr>
       {% endfor %}

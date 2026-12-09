@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{# Formulário de compra (CompraForm). O POST volta pra view comprar, que chama o registrar_compra. #}
 {% block titulo %}Comprar ingressos{% endblock %}
 {% block conteudo %}
   <h1>Comprar ingressos</h1>
@@ -10,6 +11,7 @@
   </p>
   <form method="post">
     {% csrf_token %}
+    {# as_p mostra os campos e também os erros (ex.: "Só há 2 ingresso(s) disponível(is).") #}
     {{ form.as_p }}
     <button type="submit">Comprar</button>
     <a href="{% url 'eventos_disponiveis' %}">Voltar</a>

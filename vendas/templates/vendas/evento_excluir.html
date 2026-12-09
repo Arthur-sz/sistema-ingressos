@@ -1,14 +1,17 @@
 {% extends "base.html" %}
+{# Página de confirmação de exclusão. Se o evento já tem compras, em vez de excluir eu ofereço inativar. #}
 {% block titulo %}Excluir evento{% endblock %}
 {% block conteudo %}
   <h1>Excluir evento</h1>
   <p><strong>{{ evento.nome }}</strong> — {{ evento.data_hora|date:"d/m/Y H:i" }}</p>
+  {# total_compras vem da view. 0 conta como falso no if. #}
   {% if total_compras %}
     <p class="erro">
       Este evento possui {{ total_compras }} compra(s) e não pode ser excluído,
       para preservar o histórico.
     </p>
     {% if evento.status == "ATIVO" %}
+      {# Form com action pra outra rota: evento_inativar (que só aceita POST) #}
       <form method="post" action="{% url 'evento_inativar' evento.pk %}">
         {% csrf_token %}
         <button type="submit">Inativar evento</button>
@@ -18,6 +21,7 @@
     {% endif %}
   {% else %}
     <p>Esta ação não pode ser desfeita.</p>
+    {# Sem action: posta pra mesma URL, e a view evento_excluir apaga no POST #}
     <form method="post">
       {% csrf_token %}
       <button type="submit">Confirmar exclusão</button>

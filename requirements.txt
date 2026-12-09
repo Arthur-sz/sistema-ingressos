@@ -1,3 +1,12 @@
+# Dependências do projeto, com versão fixa (==) pra instalar sempre igual.
+# Gerado com "pip freeze". As principais que EU escolhi:
+#   Django         -> framework web
+#   celery         -> tarefas assíncronas / workers
+#   kombu, amqp    -> biblioteca de mensageria do Celery e o protocolo do RabbitMQ
+#   psycopg        -> driver do PostgreSQL pro Python (binary = já compilado)
+#   python-dotenv  -> lê o arquivo .env
+# O resto (billiard, vine, click, asgiref, sqlparse...) são dependências
+# dessas, que o pip instala junto.
 amqp==5.4.2
 asgiref==3.13.0
 billiard==4.3.2

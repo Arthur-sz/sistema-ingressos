@@ -1,6 +1,8 @@
 {% extends "base.html" %}
+{# Dashboard: simulação de demanda + totais + últimas compras. Os números são buscados pelo JavaScript no dashboard_dados (JSON) a cada 2 s. #}
 {% block titulo %}Dashboard{% endblock %}
 {% block conteudo %}
+  {# CSS só desta página: os cards ficam numa grade que se ajusta à largura (auto-fill) #}
   <style>
     .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .75rem; margin-bottom: 1.5rem; }
     .card { border: 1px solid #ccc; border-radius: 6px; padding: .75rem; }
@@ -13,6 +15,7 @@
 
   <h2>Simular demanda</h2>
   {% if eventos %}
+    {# Form que posta pra view simular_demanda. Envia o evento escolhido e o "total". #}
     <form method="post" action="{% url 'simular_demanda' %}">
       {% csrf_token %}
       <label>Evento
@@ -22,6 +25,7 @@
           {% endfor %}
         </select>
       </label>
+      {# Um botão por quantidade (10, 50, 100). O botão clicado manda name="total" com o value dele. #}
       {% for n in quantidades %}
         <button type="submit" name="total" value="{{ n }}">{{ n }} solicitações</button>
       {% endfor %}
@@ -32,6 +36,7 @@
   {% endif %}
 
   <h2>Totais</h2>
+  {# dl/dt/dd = lista de definição (rótulo + valor). O data-total diz qual chave do JSON vai em cada card. Começa com "–" até o JS carregar. #}
   <dl class="cards">
     <div class="card"><dt>Eventos cadastrados</dt><dd data-total="eventos">–</dd></div>
     <div class="card"><dt>Compras realizadas</dt><dd data-total="compras">–</dd></div>
@@ -48,14 +53,17 @@
     <thead>
       <tr><th>Compra</th><th>Evento</th><th>Cliente</th><th>Qtd.</th><th>Status</th><th>Atualizada</th></tr>
     </thead>
+    {# O corpo da tabela é preenchido pelo JS #}
     <tbody id="compras"><tr><td colspan="6">Carregando…</td></tr></tbody>
   </table>
 
   <script>
+    // IIFE pra não poluir o escopo global
     (function () {
       const url = "{% url 'dashboard_dados' %}";
       const corpo = document.getElementById("compras");
 
+      // Auxiliar: cria uma célula <td> com texto (textContent = seguro contra XSS)
       function celula(texto) {
         const td = document.createElement("td");
         td.textContent = texto;
@@ -67,11 +75,14 @@
           const resp = await fetch(url, { cache: "no-store" });
           if (!resp.ok) return;
           const dados = await resp.json();
+          // Pra cada card, pega o nome no data-total e procura o valor no JSON.
+          // el.dataset.total lê o atributo data-total.
           for (const el of document.querySelectorAll("[data-total]")) {
             el.textContent = dados.totais[el.dataset.total];
           }
+          // Sem compras: mostra uma linha avisando e sai da função
           if (!dados.compras.length) {
-            corpo.replaceChildren();
+            corpo.replaceChildren();  // sem argumentos = limpa a tabela
             const tr = document.createElement("tr");
             const td = celula("Nenhuma compra registrada.");
             td.colSpan = 6;
@@ -79,13 +90,17 @@
             corpo.appendChild(tr);
             return;
           }
+          // Monta uma linha por compra e troca o conteúdo da tabela de uma vez
           corpo.replaceChildren(...dados.compras.map((c) => {
             const tr = document.createElement("tr");
+            // Primeira coluna: link pra página da compra, mostrando só os 8
+            // primeiros caracteres do UUID
             const link = document.createElement("a");
             link.href = c.url;
             link.textContent = c.id.slice(0, 8);
             const tdLink = document.createElement("td");
             tdLink.appendChild(link);
+            // append aceita vários elementos de uma vez
             tr.append(tdLink, celula(c.evento), celula(c.cliente), celula(c.quantidade),
                       celula(c.status_display), celula(c.atualizada_em));
             return tr;
@@ -95,6 +110,8 @@
         }
       }
 
+      // Chama uma vez na hora (pra não esperar 2 s pra aparecer) e depois a cada 2 s.
+      // Aqui não paro o intervalo: o dashboard fica sempre atualizando.
       atualizar();
       setInterval(atualizar, 2000);
     })();

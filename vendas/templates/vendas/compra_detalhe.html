@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{# Página de acompanhamento da compra. O cliente cai aqui logo depois de comprar (redirect), com a compra ainda em AGUARDANDO_PAGAMENTO. #}
+{# Enquanto a compra não termina, um JavaScript consulta o status a cada 2 s e atualiza a página sozinho (polling). #}
 {% block titulo %}Acompanhar compra{% endblock %}
 {% block conteudo %}
   <h1>Sua compra</h1>
+  {# aria-live="polite": leitor de tela anuncia quando o status muda (acessibilidade). O id="status" é onde o JS escreve. #}
   <p aria-live="polite"><strong>Status:</strong> <span id="status">{{ compra.get_status_display }}</span></p>
   <p>
     <strong>Evento:</strong> {{ compra.evento.nome }}<br>
@@ -12,47 +15,62 @@
   <p><small>Código da compra: {{ compra.id }}</small></p>
 
   <h2>Ingressos</h2>
+  {# Renderização inicial no servidor: se já tem ingressos, esconde o aviso; se não tem, esconde a tabela (atributo hidden). #}
   <p id="sem-ingressos" {% if compra.ingressos.exists %}hidden{% endif %}>Os ingressos aparecerão aqui após a emissão.</p>
   <table id="ingressos" {% if not compra.ingressos.exists %}hidden{% endif %}>
     <thead><tr><th>Nº</th><th>Código</th><th>Status</th></tr></thead>
     <tbody>
+      {# dictsort:"numero" ordena a lista pelo campo numero #}
       {% for ingresso in compra.ingressos.all|dictsort:"numero" %}
         <tr><td>{{ ingresso.numero }}</td><td>{{ ingresso.codigo }}</td><td>{{ ingresso.get_status_display }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
 
+  {# Só coloca o script se a compra ainda não terminou. Se já está finalizada, não tem por que ficar consultando. #}
   {% if not finalizada %}
   <script>
+    // IIFE: função que se executa na hora. Serve pra não criar variáveis globais.
     (function () {
+      // O Django preenche a URL do endpoint JSON (compra_status) aqui no servidor
       const url = "{% url 'compra_status' compra.pk %}";
       const corpo = document.querySelector("#ingressos tbody");
 
+      // async/await: espera a resposta do fetch sem travar a página
       async function atualizar() {
         try {
+          // fetch faz a requisição GET. cache "no-store" pra sempre pegar o dado atual.
           const resp = await fetch(url, { cache: "no-store" });
-          if (!resp.ok) return;
+          if (!resp.ok) return;  // status HTTP de erro: ignora e tenta no próximo ciclo
           const dados = await resp.json();
+          // Atualiza o texto do status
           document.getElementById("status").textContent = dados.status_display;
           if (dados.ingressos.length) {
+            // Recria as linhas da tabela com os ingressos que vieram no JSON.
+            // replaceChildren troca todos os filhos de uma vez; o "..." espalha o array.
             corpo.replaceChildren(...dados.ingressos.map((i) => {
               const tr = document.createElement("tr");
               for (const valor of [i.numero, i.codigo, i.status]) {
                 const td = document.createElement("td");
+                // textContent (e não innerHTML): o texto é inserido como texto puro,
+                // então não tem como injetar HTML/script (proteção contra XSS)
                 td.textContent = valor;
                 tr.appendChild(td);
               }
               return tr;
             }));
+            // Mostra a tabela e esconde o aviso
             document.getElementById("ingressos").hidden = false;
             document.getElementById("sem-ingressos").hidden = true;
           }
+          // Compra chegou num status final: para o setInterval
           if (dados.finalizada) clearInterval(timer);
         } catch (e) {
           // falha de rede passageira: tenta de novo no próximo ciclo
         }
       }
 
+      // Chama atualizar() a cada 2000 ms (2 s). Guardo o id pra poder parar depois.
       const timer = setInterval(atualizar, 2000);
     })();
   </script>

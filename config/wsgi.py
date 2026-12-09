@@ -6,6 +6,9 @@ It exposes the WSGI callable as a module-level variable named ``application``.
 For more information on this file, see
 https://docs.djangoproject.com/en/6.1/howto/deployment/wsgi/
 """
+# Arquivo gerado pelo startproject. WSGI é a interface padrão entre um
+# servidor web (gunicorn, runserver...) e o Django. O "application" aqui é
+# o objeto que o servidor chama a cada requisição HTTP.
 
 import os
 

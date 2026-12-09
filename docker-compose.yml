@@ -1,10 +1,25 @@
+# Orquestra todos os containers do sistema: banco, RabbitMQ, Django e os
+# 3 workers. Subo tudo com: docker compose up -d --build
+# Dentro da rede do compose, um container acha o outro pelo NOME DO SERVIÇO
+# (por isso POSTGRES_HOST=postgres e RABBITMQ_HOST=rabbitmq).
+
 # Configuração comum à aplicação Django e aos workers Celery
+# "x-app" é um bloco de extensão (o compose ignora chaves que começam com x-).
+# "&app" é uma âncora do YAML: dou um nome pra esse bloco e reaproveito
+# depois com "<<: *app", pra não repetir a mesma config 4 vezes.
 x-app: &app
+  # Constrói a imagem a partir do Dockerfile desta pasta
   build: .
+  # Carrega as variáveis do .env (senhas, taxas de simulação...)
   env_file: .env
+  # Sobrescreve o host: no .env está "localhost" (pra rodar fora do Docker),
+  # mas dentro do Docker o banco e o RabbitMQ são outros containers
   environment:
     POSTGRES_HOST: postgres
     RABBITMQ_HOST: rabbitmq
+  # Só sobe depois que o banco e o RabbitMQ estiverem SAUDÁVEIS (healthcheck
+  # passando), e não só "iniciados". Senão o Django tentava conectar antes
+  # do Postgres estar pronto e dava erro.
   depends_on:
     postgres:
       condition: service_healthy
@@ -12,29 +27,43 @@ x-app: &app
       condition: service_healthy
 
 services:
+  # Banco de dados
   postgres:
     image: postgres:18
+    # Reinicia sozinho se cair (a não ser que eu pare manualmente)
     restart: unless-stopped
+    # ${VAR} pega o valor do .env. A imagem oficial usa essas variáveis pra
+    # criar o banco e o usuário na primeira vez que sobe.
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    # "porta_do_meu_pc:porta_do_container" -> consigo acessar o banco de fora
     ports:
       - "5432:5432"
+    # Volume nomeado: os dados ficam salvos mesmo se o container for apagado
     volumes:
       - postgres_data:/var/lib/postgresql
+    # Teste de saúde: pg_isready responde se o Postgres já aceita conexões.
+    # "$$" escapa o "$" no compose, pra variável ser lida DENTRO do container.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       retries: 10
 
+  # Broker de mensagens (as filas)
   rabbitmq:
+    # Tag "management" já vem com a interface web de gerenciamento
     image: rabbitmq:management
+    # hostname fixo: o RabbitMQ guarda os dados por nome do nó (que usa o
+    # hostname). Se mudasse a cada container, ele perdia as filas salvas.
     hostname: rabbitmq
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    # 5672 = protocolo AMQP (onde Django e workers conectam)
+    # 15672 = painel web (http://localhost:15672) pra ver filas e consumidores
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -45,13 +74,24 @@ services:
       interval: 10s
       retries: 10
 
+  # Aplicação Django (usa o CMD do Dockerfile: migrate + runserver)
   web:
+    # "<<: *app" = mescla aqui tudo o que está no bloco x-app
     <<: *app
     ports:
       - "8000:8000"
 
   # Workers sem container_name nem ports, para permitir réplicas:
   # docker compose up -d --scale worker_pagamentos=3
+  # (container_name fixo ou porta publicada dariam conflito entre as réplicas)
+  #
+  # Explicando o comando do worker:
+  #   celery -A config worker  -> sobe um worker da app Celery do pacote config
+  #   -Q pagamentos            -> consome SÓ a fila pagamentos
+  #   -c N                     -> concorrência: N processos (padrão 1, via .env)
+  #   -n pagamentos@%h         -> nome do worker; %h vira o hostname do container,
+  #                               então cada réplica tem um nome diferente
+  #   -l info                  -> nível de log
   worker_pagamentos:
     <<: *app
     command: celery -A config worker -Q pagamentos -c ${WORKER_CONCORRENCIA:-1} -n pagamentos@%h -l info
@@ -64,6 +104,7 @@ services:
     <<: *app
     command: celery -A config worker -Q notificacoes -c ${WORKER_CONCORRENCIA:-1} -n notificacoes@%h -l info
 
+# Declaração dos volumes nomeados usados acima (o Docker gerencia onde ficam)
 volumes:
   postgres_data:
   rabbitmq_data:

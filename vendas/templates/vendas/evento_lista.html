@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{# Lista de eventos da área administrativa (com login). Aqui aparecem todos, inclusive inativos e esgotados. #}
 {% block titulo %}Eventos{% endblock %}
 {% block conteudo %}
   <h1>Eventos</h1>
@@ -18,11 +19,13 @@
           <td>{{ evento.data_hora|date:"d/m/Y H:i" }}</td>
           <td>R$ {{ evento.valor_unitario }}</td>
           <td>{{ evento.quantidade_disponivel }} / {{ evento.quantidade_total }}</td>
+          {# get_status_display: mostra "Ativo" em vez de "ATIVO" (no template chama sem parênteses) #}
           <td>{{ evento.get_status_display }}</td>
           <td>
             <a href="{% url 'evento_editar' evento.pk %}">Editar</a>
+            {# Excluir leva pra uma página de confirmação, não apaga direto #}
             <a href="{% url 'evento_excluir' evento.pk %}">Excluir</a>
-          </td> 
+          </td>
         </tr>
       {% empty %}
         <tr><td colspan="7">Nenhum evento cadastrado.</td></tr>

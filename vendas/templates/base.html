@@ -1,8 +1,13 @@
+{# Template base: o "esqueleto" de todas as páginas. As outras páginas usam  #}
+{# {% extends "base.html" %} e só preenchem os blocos (titulo e conteudo).    #}
+{# Comentários com chaves e cerquilha são do Django: não vão pro navegador.  #}
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
   <meta charset="utf-8">
+  {# block = espaço que a página filha pode substituir. O texto é o padrão. #}
   <title>{% block titulo %}Venda de Ingressos{% endblock %}</title>
+  {# CSS simples direto aqui, não usei framework #}
   <style>
     body { font-family: sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
     table { border-collapse: collapse; width: 100%; }
@@ -14,24 +19,30 @@
 <body>
   <nav>
     <strong>Venda de Ingressos</strong>
+    {# "user" vem do context processor de auth (settings.py). O menu só aparece pra quem está logado (admin). #}
     {% if user.is_authenticated %}
       <span>
+        {# {% url 'nome' %} gera o caminho a partir do name= do urls.py #}
         <a href="{% url 'dashboard' %}">Dashboard</a> ·
         <a href="{% url 'evento_lista' %}">Eventos</a> ·
         <a href="{% url 'eventos_disponiveis' %}">Loja</a>
       </span>
+      {# Logout é por POST (no Django novo, logout por GET não é aceito), por isso é um form com botão #}
       <form method="post" action="{% url 'logout' %}">
+        {# csrf_token: campo escondido com um token. Protege contra CSRF (outro site enviar o form no meu nome). Sem ele o POST dá 403. #}
         {% csrf_token %}
         <span>{{ user.username }}</span>
         <button type="submit">Sair</button>
       </form>
     {% endif %}
   </nav>
+    {# Mostra as mensagens do messages.success/error das views. Depois de exibidas elas somem. #}
     {% if messages %}
     {% for mensagem in messages %}
       <p>{{ mensagem }}</p>
     {% endfor %}
   {% endif %}
+  {# Aqui entra o conteúdo de cada página #}
   {% block conteudo %}{% endblock %}
 </body>
 </html>
