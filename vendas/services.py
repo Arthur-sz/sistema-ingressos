@@ -1,4 +1,6 @@
-from django.db import transaction
+from concurrent.futures import ThreadPoolExecutor
+
+from django.db import connections, transaction
 
 from .models import Compra, Evento
 from .tasks import processar_pagamento
@@ -37,3 +39,31 @@ def registrar_compra(evento_pk, nome_cliente, email_cliente, quantidade):
         )
         transaction.on_commit(lambda: processar_pagamento.delay(str(compra.pk)))
     return compra
+
+
+QUANTIDADES_SIMULACAO = (10, 50, 100)
+
+
+def simular_compras(evento_pk, total, quantidade=1, threads=10):
+    """Dispara `total` compras simultâneas pelas mesmas regras da compra normal.
+
+    Devolve a lista de compras registradas; as recusadas por falta de
+    disponibilidade ficam de fora.
+    """
+
+    def uma(i):
+        try:
+            return registrar_compra(
+                evento_pk,
+                f"Cliente simulado {i}",
+                f"cliente{i}@example.com",
+                quantidade,
+            )
+        except CompraInvalida:
+            return None
+        finally:
+            connections.close_all()  # cada thread abre a própria conexão
+
+    with ThreadPoolExecutor(max_workers=threads) as pool:
+        resultado = list(pool.map(uma, range(1, total + 1)))
+    return [compra for compra in resultado if compra is not None]

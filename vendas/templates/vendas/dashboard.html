@@ -11,6 +11,27 @@
   <h1>Dashboard</h1>
   <p><small>Atualizado automaticamente a cada 2 segundos. Filas, mensagens e consumidores: RabbitMQ Management em <a href="http://localhost:15672">localhost:15672</a>.</small></p>
 
+  <h2>Simular demanda</h2>
+  {% if eventos %}
+    <form method="post" action="{% url 'simular_demanda' %}">
+      {% csrf_token %}
+      <label>Evento
+        <select name="evento" required>
+          {% for evento in eventos %}
+            <option value="{{ evento.pk }}">{{ evento.nome }} ({{ evento.quantidade_disponivel }} disponíveis)</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% for n in quantidades %}
+        <button type="submit" name="total" value="{{ n }}">{{ n }} solicitações</button>
+      {% endfor %}
+    </form>
+    <p><small>Cada solicitação compra 1 ingresso, pelas mesmas regras da compra normal, com 10 compras simultâneas.</small></p>
+  {% else %}
+    <p>Cadastre um evento ativo para simular compras.</p>
+  {% endif %}
+
+  <h2>Totais</h2>
   <dl class="cards">
     <div class="card"><dt>Eventos cadastrados</dt><dd data-total="eventos">–</dd></div>
     <div class="card"><dt>Compras realizadas</dt><dd data-total="compras">–</dd></div>

@@ -1,3 +1,5 @@
+import time
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -10,7 +12,12 @@ from django.views.decorators.http import require_POST
 
 from .forms import CompraForm, EventoForm
 from .models import Compra, Evento, Ingresso, Pagamento
-from .services import CompraInvalida, registrar_compra
+from .services import (
+    QUANTIDADES_SIMULACAO,
+    CompraInvalida,
+    registrar_compra,
+    simular_compras,
+)
 
 
 @login_required
@@ -139,7 +146,39 @@ def compra_detalhe(request, pk):
 
 @login_required
 def dashboard(request):
-    return render(request, "vendas/dashboard.html")
+    return render(
+        request,
+        "vendas/dashboard.html",
+        {
+            "eventos": Evento.objects.filter(status=Evento.Status.ATIVO).order_by("nome"),
+            "quantidades": QUANTIDADES_SIMULACAO,
+        },
+    )
+
+
+@login_required
+@require_POST
+def simular_demanda(request):
+    try:
+        total = int(request.POST["total"])
+        evento = Evento.objects.get(pk=int(request.POST["evento"]))
+    except (KeyError, ValueError, Evento.DoesNotExist):
+        messages.error(request, "Escolha um evento e uma quantidade válidos.")
+        return redirect("dashboard")
+    if total not in QUANTIDADES_SIMULACAO:
+        messages.error(request, "Quantidade de solicitações inválida.")
+        return redirect("dashboard")
+
+    inicio = time.monotonic()
+    registradas = simular_compras(evento.pk, total)
+    segundos = time.monotonic() - inicio
+    messages.success(
+        request,
+        f"{total} solicitações para {evento.nome} em {segundos:.2f}s: "
+        f"{len(registradas)} registradas, {total - len(registradas)} recusadas "
+        "por falta de disponibilidade.",
+    )
+    return redirect("dashboard")
 
 
 @login_required
