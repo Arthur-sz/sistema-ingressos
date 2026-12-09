@@ -2,14 +2,52 @@
 import random
 import time
 
-from celery import shared_task
+from celery import Task, shared_task
 from celery.utils.log import get_task_logger
 from django.conf import settings
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.utils import timezone
 from .models import Compra, Evento, Ingresso, Notificacao, Pagamento
 
 logger = get_task_logger(__name__)
+
+
+class FalhaTemporaria(Exception):
+    """Falha passageira: a tarefa é repetida automaticamente."""
+
+
+class TarefaCompra(Task):
+    """Base das tarefas do fluxo: novas tentativas, log de erros e status ERRO."""
+
+    autoretry_for = (FalhaTemporaria, OperationalError)
+    max_retries = settings.TAREFA_MAX_TENTATIVAS
+    default_retry_delay = settings.TAREFA_INTERVALO_TENTATIVA
+
+    def on_retry(self, exc, task_id, args, kwargs, einfo):
+        logger.warning(
+            "[%s] compra %s: falha na tentativa %s de %s (%s); nova tentativa em %ss",
+            self.name,
+            args[0],
+            self.request.retries + 1,
+            self.max_retries + 1,
+            exc,
+            self.default_retry_delay,
+        )
+
+    def on_failure(self, exc, task_id, args, kwargs, einfo):
+        logger.error(
+            "[%s] compra %s: falhou após %s tentativa(s): %r",
+            self.name,
+            args[0],
+            self.request.retries + 1,
+            exc,
+        )
+        _marcar_erro(args[0], f"{self.name}: {exc!r}")
+
+
+def _simular_falha(etapa):
+    if random.random() < settings.SIMULAR_FALHA_TAXA:
+        raise FalhaTemporaria(f"falha simulada em {etapa}")
 
 
 def _sortear_resultado():
@@ -35,7 +73,27 @@ def _devolver_reserva(compra):
     compra.reserva_devolvida = True
 
 
-@shared_task
+def _marcar_erro(compra_id, motivo):
+    with transaction.atomic():
+        compra = Compra.objects.select_for_update().filter(pk=compra_id).first()
+        if compra is None or compra.status in (
+            Compra.Status.CONCLUIDO,
+            Compra.Status.PAGAMENTO_RECUSADO,
+            Compra.Status.ERRO,
+        ):
+            return
+        pagamento = Pagamento.objects.filter(compra=compra).first()
+        if pagamento is None or pagamento.status != Pagamento.Status.APROVADO:
+            # O cliente não pagou: os ingressos voltam a ficar disponíveis
+            _devolver_reserva(compra)
+        compra.status = Compra.Status.ERRO
+        compra.erro = motivo
+        compra.save(
+            update_fields=["status", "erro", "reserva_devolvida", "atualizada_em"]
+        )
+
+
+@shared_task(base=TarefaCompra)
 def processar_pagamento(compra_id):
     resultado = _sortear_resultado()
 
@@ -65,6 +123,8 @@ def processar_pagamento(compra_id):
         random.uniform(settings.PAGAMENTO_ATRASO_MIN, settings.PAGAMENTO_ATRASO_MAX)
     )
 
+    _simular_falha("pagamento")
+
     # 3) Grava o resultado
     with transaction.atomic():
         compra = Compra.objects.select_for_update().get(pk=compra_id)
@@ -93,7 +153,7 @@ def processar_pagamento(compra_id):
     logger.info("[pagamentos] compra %s -> %s", compra_id, resultado.name)
 
 
-@shared_task
+@shared_task(base=TarefaCompra)
 def emitir_ingressos(compra_id):
     # 1) Marca a compra como em emissão (transação curta).
     # EMITINDO_INGRESSOS também é aceito: mensagem reentregue após queda do worker.
@@ -116,6 +176,8 @@ def emitir_ingressos(compra_id):
     time.sleep(
         random.uniform(settings.EMISSAO_ATRASO_MIN, settings.EMISSAO_ATRASO_MAX)
     )
+
+    _simular_falha("emissao")
 
     # 3) Emite um ingresso por unidade comprada; (compra, numero) é único,
     # então uma reentrega nunca duplica ingressos
@@ -152,8 +214,10 @@ def emitir_ingressos(compra_id):
     )
 
 
-@shared_task
+@shared_task(base=TarefaCompra)
 def enviar_notificacao(compra_id):
+    _simular_falha("notificacao")
+
     with transaction.atomic():
         compra = Compra.objects.select_for_update().select_related("evento").get(
             pk=compra_id

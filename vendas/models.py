@@ -55,6 +55,7 @@ class Compra(models.Model):
         default=Status.AGUARDANDO_PAGAMENTO,
     )
     reserva_devolvida = models.BooleanField(default=False)
+    erro = models.TextField(blank=True)
     criada_em = models.DateTimeField(auto_now_add=True)
     atualizada_em = models.DateTimeField(auto_now=True)
 

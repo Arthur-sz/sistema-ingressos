@@ -156,6 +156,19 @@ CELERY_TASK_QUEUES = (
     Queue("notificacoes", routing_key="notificacoes"),
 )
 
+# Confirma (ACK) a mensagem só depois que a tarefa termina: se o worker cair
+# no meio, o RabbitMQ devolve a mensagem para a fila e outro worker a processa.
+CELERY_TASK_ACKS_LATE = True
+CELERY_TASK_REJECT_ON_WORKER_LOST = True
+# Cada worker reserva só uma mensagem por vez, o que distribui melhor a carga
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+
+# Falhas temporárias: até 3 novas tentativas, com intervalo entre elas
+TAREFA_MAX_TENTATIVAS = 3
+TAREFA_INTERVALO_TENTATIVA = int(os.getenv("TAREFA_INTERVALO_TENTATIVA", "5"))
+# Probabilidade (0 a 1) de cada tarefa falhar de propósito, para demonstração
+SIMULAR_FALHA_TAXA = float(os.getenv("SIMULAR_FALHA_TAXA", "0"))
+
 CELERY_TASK_ROUTES = {
     "vendas.tasks.processar_pagamento": {"queue": "pagamentos"},
     "vendas.tasks.emitir_ingressos": {"queue": "ingressos"},
