@@ -157,10 +157,17 @@ docker compose exec web python manage.py simular_demanda 100 --evento <ID>
 
 O comando dispara as compras simultâneas e espera os workers consumirem todos os pagamentos. No fim, mostra o tempo total, a vazão (pagamentos/s) e o tempo médio e máximo entre a compra e o pagamento. Acompanhe o acúmulo na fila `pagamentos` pelo RabbitMQ Management.
 
-| Workers de pagamento | Tempo total (s) | Pagamentos/s | Espera média (s) | Pico da fila |
-|---------------------:|----------------:|-------------:|-----------------:|-------------:|
-| 1 | | | | |
-| 2 | | | | |
-| 3 | | | | |
+### Resultados (100 solicitações, concorrência 1 por worker)
 
-Esperado: com 7,5 s de média por pagamento, 1 worker leva cerca de 750 s para 100 pagamentos, 2 workers cerca de 375 s e 3 workers cerca de 250 s. A fila esvazia proporcionalmente mais rápido.
+| Workers de pagamento | Tempo total (s) | Pagamentos/s | Espera média (s) | Espera máxima (s) | Pico da fila |
+|---------------------:|----------------:|-------------:|-----------------:|------------------:|-------------:|
+| 1 | 826,5 | 0,12 | 405,0 | 824,7 | 100 |
+| 2 | 413,5 | 0,24 | 216,4 | 411,0 | 98 |
+| 3 | 256,1 | 0,39 | 131,4 | 254,6 | 97 |
+
+As 100 compras foram registradas em 0,5 a 1,5 s em todos os cenários. A resposta ao cliente não depende da quantidade de workers. O que muda é quanto tempo as mensagens ficam acumuladas na fila.
+
+- **Escala quase linear:** 2 workers levaram 50% do tempo de 1 worker, e 3 workers levaram 31% (o ideal seria 33%). O tempo médio de pagamento (≈ 8 s) fica perto do esperado, 7,5 s.
+- **Acúmulo:** o pico da fila é praticamente o mesmo nos três cenários, porque as 100 mensagens chegam em menos de 2 s. A diferença está na velocidade com que a fila esvazia: em média, uma compra esperou 405 s com 1 worker e 131 s com 3.
+- **Distribuição:** numa rodada extra de 30 compras com 3 workers, o RabbitMQ dividiu os pagamentos em 9, 10 e 11 por worker (prefetch 1 + ACK tardio).
+- **Próximo gargalo:** com 3 workers de pagamento, cerca de 0,31 aprovações/s chegam à fila `ingressos`. O único worker de emissão processa cerca de 0,25/s (4 s por compra), então essa fila tende a acumular. Cada fila escala de forma independente com `--scale`.
