@@ -2,7 +2,6 @@
 
 Plataforma de venda de ingressos com processamento assíncrono usando **Django**, **RabbitMQ**, **Celery** e **PostgreSQL**. O cliente faz a compra e recebe a resposta na hora. Pagamento, emissão dos ingressos e notificação rodam em segundo plano, cada etapa na sua fila e com workers próprios.
 
-**Identificador do projeto:** `fila_orbita_7294`
 
 ## Arquitetura
 
