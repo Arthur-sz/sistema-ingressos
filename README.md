@@ -2,6 +2,8 @@
 
 Plataforma de venda de ingressos com processamento assíncrono usando **Django**, **RabbitMQ**, **Celery** e **PostgreSQL**. O cliente faz a compra e recebe a resposta na hora. Pagamento, emissão dos ingressos e notificação rodam em segundo plano, cada etapa na sua fila e com workers próprios.
 
+**Identificador do projeto:** `fila_orbita_7294`
+
 ## Arquitetura
 
 ```mermaid
@@ -130,6 +132,8 @@ docker compose exec web python manage.py test
 
 Os testes cobrem: pagamento aprovado e recusado, disponibilidade respeitada (inclusive com 100 compras simultâneas no PostgreSQL), reprocessamento sem duplicatas, reentrega após queda do worker, novas tentativas, status `ERRO` após esgotar as tentativas e resposta HTTP sem esperar o processamento.
 
+**Resultado (09/12/2026, no contêiner `web`):** 10 testes, todos OK (0,39 s).
+
 ## Roteiro dos testes obrigatórios (apresentação)
 
 | Teste | Como demonstrar | Resultado esperado |
@@ -146,28 +150,58 @@ Os testes cobrem: pagamento aprovado e recusado, disponibilidade respeitada (inc
 | Reprocessamento | Teste `test_reprocessamento_nao_duplica_registros` / interrupção abrupta | Sem pagamentos, ingressos ou notificações duplicados |
 | Comunicação assíncrona | Comprar e ver o redirecionamento imediato | A página abre em `AGUARDANDO_PAGAMENTO` e se atualiza sozinha |
 
+### Resultados observados (execução de 09/12/2026)
+
+Ambiente: Docker Compose no macOS (Apple Silicon), Django 6.1.4, Celery 5.7.0, PostgreSQL 18 e RabbitMQ 4.4.1.
+
+| Teste | O que foi observado |
+|-------|---------------------|
+| Pagamento aprovado | Compra de 2 ingressos terminou em `CONCLUIDO`, com 2 ingressos de códigos únicos. Pagamento 9,66 s, emissão 4,77 s e notificação 0,06 s |
+| Pagamento recusado | Compra de 3 em `PAGAMENTO_RECUSADO` (8,57 s), `reserva_devolvida=True`, 0 ingressos e o disponível do evento voltou ao valor anterior (198 de 200) |
+| Worker desligado | Com `worker_pagamentos` parado e 10 solicitações, a fila `pagamentos` ficou com 10 mensagens prontas e 0 consumidores. As outras filas seguiram com 1 consumidor |
+| Worker reiniciado | Ao religar, a fila foi de 10 a 0 e as 10 compras terminaram (8 concluídas e 2 recusadas, com o estoque das recusadas devolvido: 188 para 190) |
+| Interrupção abrupta | `docker compose kill` durante o pagamento: a tarefa `73fd6c5b` foi recebida e não terminou. Depois do `start`, o mesmo ID foi recebido de novo e concluído em 5,3 s. Ficaram 1 pagamento, 1 ingresso e 1 notificação, sem duplicatas |
+| Múltiplos consumidores | Com 3 réplicas (3 consumidores na fila), 30 solicitações foram processadas em 77,7 s (0,39 pagamentos/s), divididas em 10, 11 e 9 tarefas por réplica |
+| Pico de demanda | 100 solicitações registradas em 0,26 s. A fila `pagamentos` foi a 97 mensagens prontas + 3 em processamento e esvaziou. A fila `ingressos` chegou a 13 mensagens |
+| Falha temporária | Com `SIMULAR_FALHA_TAXA=0.5`, a mesma compra falhou nas três etapas: 1 nova tentativa no pagamento, 2 na emissão e 3 na notificação (o limite), com 5 s entre elas, e terminou em `CONCLUIDO` |
+| Compras simultâneas | Evento de 30 ingressos e 50 solicitações: 30 registradas, 20 recusadas por falta de disponibilidade, disponível 0 de 30 e 30 compras no banco |
+| Reprocessamento | `test_reprocessamento_nao_duplica_registros` OK e suíte de 10 testes OK; a reentrega real do teste de interrupção também não duplicou registros |
+| Comunicação assíncrona | A página da compra abriu em 207 ms em "Aguardando pagamento" e se atualizou sozinha (consulta a `/status/` a cada 2 s) até `CONCLUIDO`, em cerca de 12 s |
+
 ## Testes de escalabilidade
 
-Mesmas condições em todos os cenários: 100 solicitações de 1 ingresso, evento com pelo menos 100 disponíveis, `WORKER_CONCORRENCIA=1` e pagamento de 5 a 10 s.
+Mesmas condições em todos os cenários: 50 solicitações de 1 ingresso, evento com estoque suficiente para as três rodadas, `WORKER_CONCORRENCIA=1` e pagamento de 5 a 10 s.
 
 ```bash
 docker compose up -d --scale worker_pagamentos=1     # depois 2 e 3
-docker compose exec web python manage.py simular_demanda 100 --evento <ID>
+docker compose exec web python manage.py simular_demanda 50 --evento <ID>
 ```
 
 O comando dispara as compras simultâneas e espera os workers consumirem todos os pagamentos. No fim, mostra o tempo total, a vazão (pagamentos/s) e o tempo médio e máximo entre a compra e o pagamento. Acompanhe o acúmulo na fila `pagamentos` pelo RabbitMQ Management.
 
-### Resultados (100 solicitações, concorrência 1 por worker)
+### Resultados medidos (09/12/2026)
 
-| Workers de pagamento | Tempo total (s) | Pagamentos/s | Espera média (s) | Espera máxima (s) | Pico da fila |
-|---------------------:|----------------:|-------------:|-----------------:|------------------:|-------------:|
-| 1 | 826,5 | 0,12 | 405,0 | 824,7 | 100 |
-| 2 | 413,5 | 0,24 | 216,4 | 411,0 | 98 |
-| 3 | 256,1 | 0,39 | 131,4 | 254,6 | 97 |
+Mesma sequência nas três rodadas: 50 solicitações no evento 8, `WORKER_CONCORRENCIA=1`, pagamento de 5 a 10 s, filas zeradas antes de cada rodada.
 
-As 100 compras foram registradas em 0,5 a 1,5 s em todos os cenários. A resposta ao cliente não depende da quantidade de workers. O que muda é quanto tempo as mensagens ficam acumuladas na fila.
+| Solicitações | Workers de pagamento | Registro | Tempo até processar os pagamentos | Pagamentos/s | Espera média | Espera máxima |
+|-------------:|---------------------:|---------:|----------------------------------:|-------------:|-------------:|--------------:|
+| 50 | 1 | 0,18 s | 383,5 s | 0,13 | não registrada | não registrada |
+| 50 | 2 | 0,17 s | 196,7 s | 0,25 | 102,4 s | 196,0 s |
+| 50 | 3 | 0,17 s | 130,2 s | 0,38 | 66,8 s | 129,6 s |
 
-- **Escala quase linear:** 2 workers levaram 50% do tempo de 1 worker, e 3 workers levaram 31% (o ideal seria 33%). O tempo médio de pagamento (≈ 8 s) fica perto do esperado, 7,5 s.
-- **Acúmulo:** o pico da fila é praticamente o mesmo nos três cenários, porque as 100 mensagens chegam em menos de 2 s. A diferença está na velocidade com que a fila esvazia: em média, uma compra esperou 405 s com 1 worker e 131 s com 3.
-- **Distribuição:** numa rodada extra de 30 compras com 3 workers, o RabbitMQ dividiu os pagamentos em 9, 10 e 11 por worker (prefetch 1 + ACK tardio).
-- **Próximo gargalo:** com 3 workers de pagamento, cerca de 0,31 aprovações/s chegam à fila `ingressos`. O único worker de emissão processa cerca de 0,25/s (4 s por compra), então essa fila tende a acumular. Cada fila escala de forma independente com `--scale`.
+**Ganho em relação a 1 worker:** com 2 workers o tempo caiu para 51% (cerca de 1,95x mais rápido); com 3 workers, para 34% (cerca de 2,95x). O ganho foi quase linear porque o pagamento é simulado com `sleep` (espera, não CPU) e as tarefas são independentes. A conta teórica, 50 pagamentos x 7,5 s / N workers, dá 375 s, 188 s e 125 s, e os valores medidos ficaram próximos.
+
+O registro das compras ficou em torno de 0,17 s nas três rodadas: o cliente recebe a resposta imediatamente, independentemente de quantos workers existam. Só o tempo até concluir o pagamento diminui. Na rodada com 1 worker o comando não exibiu a espera média e máxima, e esses valores não foram estimados.
+
+**Rodada anterior (30 solicitações, 3 workers):** registro em 0,13 s, 77,7 s até processar os pagamentos, 0,39 pagamentos/s, espera média de 39,5 s e máxima de 76,7 s (`simular_demanda 30 --evento 6`).
+
+**Pico de demanda (100 solicitações, 3 workers de pagamento):** as 100 compras foram registradas em 0,26 s, a fila `pagamentos` chegou a 97 mensagens prontas e o fluxo completo (pagamento, emissão e notificação) levou cerca de 5 min 40 s.
+
+**Gargalo observado:** durante essa rodada a fila `ingressos` chegou a 13 mensagens enquanto `pagamentos` ainda tinha 18. Com 3 workers de pagamento e apenas 1 de emissão, a emissão passou a limitar o fluxo. Cada fila escala de forma independente (`docker compose up -d --scale worker_ingressos=2`).
+
+## Limitações conhecidas
+
+- Se a emissão ou a notificação falhar depois de o pagamento ter sido aprovado, a compra vai para `ERRO` e a reserva continua retida: não há estorno nem compensação.
+- Se o RabbitMQ estiver fora do ar logo depois do commit, a compra fica registrada sem a tarefa de pagamento (não há reenvio automático).
+- Configuração de desenvolvimento: `DEBUG=True`, `SECRET_KEY` no código e `runserver` no contêiner web. Os workers rodam como `root` dentro do contêiner (o Celery avisa no log).
+- O dashboard atualiza os totais e a lista sozinho, mas o menu de eventos da simulação só se atualiza ao recarregar a página.
